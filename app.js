@@ -142,7 +142,11 @@
     const media = document.createElement('video');
     media.autoplay = true;
     media.playsInline = true;
-    media.muted = isLocal;
+    // Remote screen captures may include an audio track. Browsers can block
+    // autoplay for an unmuted remote stream, leaving the tile looking blank.
+    // Start muted so every screen renders; viewers can unmute from controls.
+    media.muted = true;
+    media.controls = !isLocal;
     media.srcObject = stream;
     media.play().catch(() => {});
     const badge = document.createElement('span');
@@ -334,13 +338,11 @@
       });
       conn.on('data', (message) => {
         if (message?.type === 'members') {
-          const oldIds = new Set(roomMembers.map((member) => realPeerId(member.id)));
           renderMembers(message.members);
           if (screenStream) {
-            currentMembers().forEach((member) => {
-              const id = realPeerId(member.id);
-              if (!oldIds.has(id)) shareWith(id);
-            });
+            // Reconcile on every room snapshot. shareWith deduplicates active
+            // calls, while allowing a previously failed call to be retried.
+            shareWithEveryone();
           }
         }
         if (message?.type === 'full') {
