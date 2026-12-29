@@ -411,7 +411,7 @@
   }
 
   async function copyInvite() {
-    const url = new URL(location.href);
+    const url = new URL('https://sweliton2515-cmyk.github.io/RivieraRj/');
     url.searchParams.set('room', `RIV-${roomCode}`);
     try {
       await navigator.clipboard.writeText(url.toString());
