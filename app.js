@@ -5,6 +5,7 @@
   const outgoingCalls = new Map();
   const outgoingRetryTimers = new Map();
   const outgoingAttempts = new Map();
+  const outgoingStreamTimers = new Map();
   const incomingCalls = new Map();
   const names = new Map();
   const activeSharers = new Map();
@@ -132,6 +133,9 @@
     if (timer) clearTimeout(timer);
     outgoingRetryTimers.delete(remoteId);
     outgoingAttempts.delete(remoteId);
+    const streamTimer = outgoingStreamTimers.get(remoteId);
+    if (streamTimer) clearTimeout(streamTimer);
+    outgoingStreamTimers.delete(remoteId);
   }
 
   function retryShare(remoteId) {
@@ -166,6 +170,14 @@
     };
     call.on('close', () => { forget(); retryShare(remoteId); });
     call.on('error', () => { forget(); retryShare(remoteId); });
+    // Retry if the peer reports a connection but the receiver never gets video.
+    const streamTimer = setTimeout(() => {
+      if (outgoingCalls.get(remoteId) !== call) return;
+      outgoingCalls.delete(remoteId);
+      call.close();
+      retryShare(remoteId);
+    }, 10000);
+    outgoingStreamTimers.set(remoteId, streamTimer);
     const connection = call.peerConnection;
     if (connection) {
       connection.addEventListener('connectionstatechange', () => {
@@ -245,7 +257,12 @@
     const prior = incomingCalls.get(id);
     if (prior) prior.close();
     incomingCalls.set(id, call);
-    call.on('stream', (stream) => addTile(id, name, stream));
+    call.on('stream', (stream) => {
+      addTile(id, name, stream);
+      if (hostConnection?.open && id === hostId(roomCode)) {
+        hostConnection.send({ type: 'stream-ack' });
+      }
+    });
     call.on('close', () => {
       incomingCalls.delete(id);
       removeTile(id);
@@ -285,6 +302,11 @@
         const safe = String(message.name || 'Visitante').replace(/[<>\n\r]/g, '').slice(0, 24) || 'Visitante';
         names.set(id, safe);
         if (dataPeers.has(id)) broadcastMembers();
+      } else if (message?.type === 'stream-ack') {
+        const timer = outgoingStreamTimers.get(id);
+        if (timer) clearTimeout(timer);
+        outgoingStreamTimers.delete(id);
+        outgoingAttempts.delete(id);
       } else if (message?.type === 'leave') {
         conn.close();
       }
@@ -326,6 +348,8 @@
     outgoingCalls.clear();
     for (const timer of outgoingRetryTimers.values()) clearTimeout(timer);
     outgoingRetryTimers.clear();
+    for (const timer of outgoingStreamTimers.values()) clearTimeout(timer);
+    outgoingStreamTimers.clear();
     outgoingAttempts.clear();
     incomingCalls.clear();
     dataPeers.forEach((conn) => conn.close());
