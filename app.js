@@ -228,7 +228,7 @@
 
   function showPeerError(error, isHost = false) {
     if (error.type === 'peer-unavailable') {
-      homeError('Não encontrei essa sala. Confira o código ou peça um convite novo.');
+      homeError('Não encontrei o anfitrião conectado. Ele precisa manter a sala aberta. Peça para ele conferir se ainda está na sala e enviar o convite atual.');
     } else if (error.type === 'unavailable-id') {
       homeError('Esse código já está em uso. Clique em “Criar minha sala” para gerar outro.');
     } else if (error.type === 'network' || error.type === 'socket-error' || error.type === 'server-error') {
@@ -445,5 +445,12 @@
   });
 
   const roomFromUrl = new URLSearchParams(location.search).get('room');
-  if (roomFromUrl) $('room-code').value = roomFromUrl.toUpperCase().replace(/^RIV-/, '').replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (roomFromUrl) {
+    const invitedCode = roomFromUrl.toUpperCase().replace(/^RIV-/, '').replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    $('room-code').value = invitedCode;
+    $('create-room').classList.add('hidden');
+    $('join-card').querySelector('h2').textContent = 'Você recebeu um convite';
+    $('join-card').querySelector('.card-heading p').textContent = `Entre na sala RIV-${invitedCode} para acompanhar o anfitrião.`;
+    $('join-form button[type="submit"]').innerHTML = 'Entrar na sala <span>→</span>';
+  }
 })();
