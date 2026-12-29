@@ -123,14 +123,14 @@
   }
 
   function removeTile(id) {
-    $(`share-${CSS.escape(id)}`)?.remove();
+    $(`share-${id}`)?.remove();
     activeSharers.delete(id);
     if (!videoGrid.children.length) placeholder.classList.remove('hidden');
     renderMembers(roomMembers);
   }
 
   function addTile(id, name, stream, isLocal = false) {
-    const existing = $(`share-${CSS.escape(id)}`);
+    const existing = $(`share-${id}`);
     if (existing) {
       const existingVideo = existing.querySelector('video');
       if (existingVideo.srcObject !== stream) existingVideo.srcObject = stream;
@@ -142,7 +142,7 @@
     const media = document.createElement('video');
     media.autoplay = true;
     media.playsInline = true;
-    media.muted = true;
+    media.muted = isLocal;
     media.srcObject = stream;
     media.play().catch(() => {});
     const badge = document.createElement('span');
