@@ -195,34 +195,40 @@
   }
 
   function handleViewerConnection(conn) {
+    const id = conn.peer;
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      dataPeers.delete(id);
+      names.delete(id);
+      closeMediaForPeer(id);
+      broadcastMembers();
+    };
+
+    // Listen before either side reports `open`: the guest can send its hello
+    // immediately, and a late listener would miss that first message.
+    conn.on('data', (message) => {
+      if (message?.type === 'hello') {
+        const safe = String(message.name || 'Visitante').replace(/[<>\n\r]/g, '').slice(0, 24) || 'Visitante';
+        names.set(id, safe);
+        if (dataPeers.has(id)) broadcastMembers();
+      } else if (message?.type === 'leave') {
+        conn.close();
+      }
+    });
+    conn.on('close', cleanup);
+    conn.on('error', cleanup);
     conn.on('open', () => {
-      if (names.size >= 8) {
+      if (closed) return;
+      const otherGuests = [...names.keys()].filter((peerId) => peerId !== id).length;
+      if (otherGuests >= 8) {
         conn.send({ type: 'full' });
         setTimeout(() => conn.close(), 250);
         return;
       }
-      dataPeers.set(conn.peer, conn);
-      conn.on('data', (message) => {
-        if (message?.type === 'hello') {
-          const safe = String(message.name || 'Visitante').replace(/[<>\n\r]/g, '').slice(0, 24) || 'Visitante';
-          names.set(conn.peer, safe);
-          broadcastMembers();
-        } else if (message?.type === 'leave') {
-          conn.close();
-        }
-      });
-      conn.on('close', () => {
-        dataPeers.delete(conn.peer);
-        names.delete(conn.peer);
-        closeMediaForPeer(conn.peer);
-        broadcastMembers();
-      });
-      conn.on('error', () => {
-        dataPeers.delete(conn.peer);
-        names.delete(conn.peer);
-        closeMediaForPeer(conn.peer);
-        broadcastMembers();
-      });
+      dataPeers.set(id, conn);
+      broadcastMembers();
     });
   }
 
