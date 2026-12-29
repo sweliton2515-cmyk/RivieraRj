@@ -3,6 +3,8 @@
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const dataPeers = new Map();
   const outgoingCalls = new Map();
+  const outgoingRetryTimers = new Map();
+  const outgoingAttempts = new Map();
   const incomingCalls = new Map();
   const names = new Map();
   const activeSharers = new Map();
@@ -125,14 +127,62 @@
     return roomMembers;
   }
 
+  function cancelShareRetry(remoteId) {
+    const timer = outgoingRetryTimers.get(remoteId);
+    if (timer) clearTimeout(timer);
+    outgoingRetryTimers.delete(remoteId);
+    outgoingAttempts.delete(remoteId);
+  }
+
+  function retryShare(remoteId) {
+    if (!screenStream || !peer || peer.destroyed || remoteId === peer.id || outgoingRetryTimers.has(remoteId)) return;
+    const attempt = outgoingAttempts.get(remoteId) || 0;
+    const delay = Math.min(1000 * (2 ** Math.min(attempt, 3)), 8000);
+    outgoingAttempts.set(remoteId, attempt + 1);
+    const timer = setTimeout(() => {
+      outgoingRetryTimers.delete(remoteId);
+      if (!screenStream || !peer || peer.destroyed) return cancelShareRetry(remoteId);
+      const stillInRoom = currentMembers().some((member) => realPeerId(member.id) === remoteId);
+      if (!stillInRoom) return cancelShareRetry(remoteId);
+      outgoingCalls.delete(remoteId);
+      shareWith(remoteId);
+    }, delay);
+    outgoingRetryTimers.set(remoteId, timer);
+  }
+
   function shareWith(id) {
     const remoteId = realPeerId(id);
-    if (!screenStream || !peer || !peer.open || remoteId === peer.id || outgoingCalls.has(remoteId)) return;
+    if (!screenStream || !peer || !peer.open || remoteId === peer.id) return;
+    const previous = outgoingCalls.get(remoteId);
+    const previousState = previous?.peerConnection?.connectionState || previous?.peerConnection?.iceConnectionState;
+    if (previous && previousState !== 'failed' && previousState !== 'closed') return;
+    if (previous) previous.close();
+    cancelShareRetry(remoteId);
     const call = peer.call(remoteId, screenStream, { metadata: { room: roomCode, name: nickname } });
-    if (!call) return;
+    if (!call) return retryShare(remoteId);
     outgoingCalls.set(remoteId, call);
-    call.on('close', () => outgoingCalls.delete(remoteId));
-    call.on('error', () => outgoingCalls.delete(remoteId));
+    const forget = () => {
+      if (outgoingCalls.get(remoteId) === call) outgoingCalls.delete(remoteId);
+    };
+    call.on('close', () => { forget(); retryShare(remoteId); });
+    call.on('error', () => { forget(); retryShare(remoteId); });
+    const connection = call.peerConnection;
+    if (connection) {
+      connection.addEventListener('connectionstatechange', () => {
+        if (connection.connectionState === 'connected') outgoingAttempts.delete(remoteId);
+        if (connection.connectionState === 'failed' || connection.connectionState === 'closed') {
+          forget();
+          retryShare(remoteId);
+        }
+      });
+      connection.addEventListener('iceconnectionstatechange', () => {
+        if (connection.iceConnectionState === 'connected' || connection.iceConnectionState === 'completed') outgoingAttempts.delete(remoteId);
+        if (connection.iceConnectionState === 'failed' || connection.iceConnectionState === 'closed') {
+          forget();
+          retryShare(remoteId);
+        }
+      });
+    }
   }
 
   function shareWithEveryone() {
@@ -178,6 +228,7 @@
   }
 
   function closeMediaForPeer(id) {
+    cancelShareRetry(id);
     const out = outgoingCalls.get(id);
     if (out) out.close();
     outgoingCalls.delete(id);
@@ -273,6 +324,9 @@
     }
     [...outgoingCalls.values(), ...incomingCalls.values()].forEach((call) => call.close());
     outgoingCalls.clear();
+    for (const timer of outgoingRetryTimers.values()) clearTimeout(timer);
+    outgoingRetryTimers.clear();
+    outgoingAttempts.clear();
     incomingCalls.clear();
     dataPeers.forEach((conn) => conn.close());
     dataPeers.clear();
@@ -425,6 +479,7 @@
     for (const [id, call] of outgoingCalls.entries()) {
       call.close();
       outgoingCalls.delete(id);
+      cancelShareRetry(id);
     }
     removeTile(peer?.id || '');
     $('share-screen').classList.remove('hidden');
