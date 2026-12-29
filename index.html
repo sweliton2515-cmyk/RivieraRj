@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#100b17" />
+    <meta name="description" content="Sala de transmissão da comunidade Riviera RJ." />
+    <title>Riviera RJ | Sala de transmissão</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js" defer></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Riviera RJ início">
+        <span class="brand-mark">R</span>
+        <span class="brand-copy"><strong>RIVIERA</strong><small>ROLEPLAY • RJ</small></span>
+      </a>
+      <div class="topbar-right"><span class="live-dot"></span><span>COMUNIDADE AO VIVO</span></div>
+    </header>
+
+    <main>
+      <section class="hero" id="home-view">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="sparkle">✦</span> CONEXÃO DA COMUNIDADE</span>
+          <h1>Compartilhe o momento.<br /><span>Viva a Riviera.</span></h1>
+          <p class="hero-description">Abra uma sala, transmita sua tela e chame a galera para acompanhar a ação do seu personagem.</p>
+          <div class="hero-points">
+            <span><i>✓</i> Sem instalar nada</span>
+            <span><i>✓</i> Sala com código</span>
+            <span><i>✓</i> Compartilhamento seguro</span>
+          </div>
+        </div>
+
+        <div class="join-card" id="join-card">
+          <div class="card-heading"><div class="card-icon">◉</div><div><h2>Entre na transmissão</h2><p>Crie uma sala ou use um código de convite.</p></div></div>
+          <label for="nickname">Seu nome na sala</label>
+          <input class="nickname-input" id="nickname" name="nickname" maxlength="24" autocomplete="nickname" placeholder="Como vão te chamar?" />
+          <button class="button button-primary" id="create-room" type="button"><span>＋</span> Criar minha sala</button>
+          <div class="divider"><span>OU ENTRE COM UM CÓDIGO</span></div>
+          <form id="join-form" class="join-form">
+            <label for="room-code">Código da sala</label>
+            <div class="code-row"><input id="room-code" name="room-code" maxlength="6" autocomplete="off" placeholder="RIV-XXXXXX" /><button class="button button-secondary" type="submit">Entrar <span>→</span></button></div>
+          </form>
+          <p class="error-message" id="home-error" role="alert" aria-live="polite"></p>
+          <div class="card-foot"><span class="lock-icon">♧</span> Compartilhe o código somente com quem você confia.</div>
+        </div>
+      </section>
+
+      <section class="how-section" aria-label="Como funciona">
+        <div class="section-heading"><span class="eyebrow">RÁPIDO E SIMPLES</span><h2>Do seu jogo para a comunidade</h2></div>
+        <div class="steps-grid">
+          <article class="step-card"><span class="step-number">01</span><div class="step-symbol">▣</div><h3>Crie a sala</h3><p>Um código exclusivo é gerado para sua transmissão.</p></article>
+          <article class="step-card"><span class="step-number">02</span><div class="step-symbol">◉</div><h3>Compartilhe a tela</h3><p>Escolha a janela do jogo e permita o compartilhamento no navegador.</p></article>
+          <article class="step-card"><span class="step-number">03</span><div class="step-symbol">↗</div><h3>Convide a galera</h3><p>Envie o código para seus amigos e acompanhem juntos.</p></article>
+        </div>
+      </section>
+
+      <section class="room-view hidden" id="room-view">
+        <div class="room-header">
+          <div><a class="back-link" href="/" id="leave-room">← Voltar ao início</a><h1 id="room-title">Sala da Riviera</h1><p id="room-subtitle">Compartilhe o convite com quem vai assistir.</p></div>
+          <div class="room-meta"><span class="status-pill" id="connection-status"><i></i> Conectando</span><div class="room-code-box"><span>CÓDIGO DA SALA</span><strong id="room-code-display">RIV-XXXXXX</strong><button id="copy-code" type="button" title="Copiar convite">⧉</button></div></div>
+        </div>
+        <div class="watch-layout">
+          <div class="player-card">
+            <div class="player-topline"><span><i class="live-dot"></i> TRANSMISSÃO DA SALA</span><span id="viewer-count">1 participante</span></div>
+            <div class="video-stage" id="video-stage">
+              <video id="remote-video" autoplay playsinline></video>
+              <div class="video-placeholder" id="video-placeholder"><div class="placeholder-mark">R</div><h2 id="placeholder-title">Aguardando a transmissão</h2><p id="placeholder-copy">Quando o anfitrião compartilhar a tela, ela aparecerá aqui.</p></div>
+              <div class="video-label hidden" id="video-label"><span class="live-dot"></span><span id="streamer-name">ANFITRIÃO</span></div>
+              <button class="fullscreen-button" id="fullscreen" type="button" title="Tela cheia">⛶</button>
+            </div>
+            <div class="player-controls" id="viewer-controls"><span class="viewer-note">A transmissão aparece aqui automaticamente quando começar.</span><button class="button button-secondary small-button" id="copy-link" type="button">Copiar convite</button></div>
+            <div class="player-controls hidden" id="host-controls"><div class="host-note"><span class="live-dot"></span><span id="host-status-text">Sua sala está pronta.</span></div><button class="button button-primary small-button" id="share-screen" type="button"><span>▣</span> Compartilhar tela</button><button class="button button-stop small-button hidden" id="stop-screen" type="button">Parar transmissão</button></div>
+          </div>
+          <aside class="side-card"><div class="side-card-head"><div><span class="eyebrow">NA SALA</span><h2>Participantes</h2></div><span class="participant-count" id="participant-count">1</span></div><div class="participant-list" id="participant-list"></div><div class="privacy-note"><span>♧</span><p>O navegador sempre pede sua autorização antes de compartilhar a tela.</p></div><button class="button button-ghost" id="end-room" type="button">Encerrar e sair</button></aside>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer"><span class="footer-brand">RIVIERA <b>RJ</b></span><span>Feito para quem vive a cidade.</span><span>Compartilhe com responsabilidade.</span></footer>
+    <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
