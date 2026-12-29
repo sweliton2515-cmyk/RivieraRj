@@ -1,9 +1,11 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const peers = new Map();
-  const mediaCalls = new Map();
+  const dataPeers = new Map();
+  const outgoingCalls = new Map();
+  const incomingCalls = new Map();
   const names = new Map();
+  const activeSharers = new Map();
 
   let peer = null;
   let hostConnection = null;
@@ -11,11 +13,12 @@
   let role = '';
   let nickname = 'Visitante';
   let screenStream = null;
+  let roomMembers = [];
   let toastTimer = null;
 
   const homeView = $('home-view');
   const roomView = $('room-view');
-  const video = $('remote-video');
+  const videoGrid = $('video-grid');
   const placeholder = $('video-placeholder');
 
   function makeCode() {
@@ -23,9 +26,8 @@
     return [...bytes].map((byte) => alphabet[byte % alphabet.length]).join('');
   }
 
-  function hostId(code) {
-    return `riviera-${code.toLowerCase()}`;
-  }
+  function hostId(code) { return `riviera-${code.toLowerCase()}`; }
+  function realPeerId(id) { return id === 'host' ? hostId(roomCode) : id; }
 
   function getName() {
     const value = $('nickname').value.trim().replace(/[<>\n\r]/g, '').slice(0, 24);
@@ -37,12 +39,10 @@
     el.textContent = message;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
   }
 
-  function homeError(message = '') {
-    $('home-error').textContent = message;
-  }
+  function homeError(message = '') { $('home-error').textContent = message; }
 
   function status(message, type = '') {
     const el = $('connection-status');
@@ -51,12 +51,12 @@
   }
 
   function renderMembers(list) {
-    const safeList = Array.isArray(list) ? list : [];
-    $('participant-count').textContent = String(safeList.length);
-    $('viewer-count').textContent = `${safeList.length} ${safeList.length === 1 ? 'participante' : 'participantes'}`;
+    roomMembers = Array.isArray(list) ? list : [];
+    $('participant-count').textContent = String(roomMembers.length);
+    $('viewer-count').textContent = `${roomMembers.length} ${roomMembers.length === 1 ? 'participante' : 'participantes'}`;
     const container = $('participant-list');
     container.replaceChildren();
-    safeList.forEach((member) => {
+    roomMembers.forEach((member) => {
       const row = document.createElement('div');
       row.className = 'participant';
       const avatar = document.createElement('span');
@@ -72,6 +72,12 @@
         tag.textContent = 'ANFITRIÃO';
         row.append(tag);
       }
+      if (activeSharers.has(realPeerId(member.id))) {
+        const tag = document.createElement('span');
+        tag.className = 'share-tag';
+        tag.textContent = 'TRANSMITE';
+        row.append(tag);
+      }
       container.append(row);
     });
   }
@@ -81,87 +87,140 @@
     role = nextRole;
     homeView.classList.add('hidden');
     document.querySelector('.how-section').classList.add('hidden');
+    $('city-showcase').classList.add('hidden');
     roomView.classList.remove('hidden');
     $('room-code-display').textContent = `RIV-${code}`;
     $('room-title').textContent = role === 'host' ? 'Sua sala da Riviera' : 'Transmissão da Riviera';
-    $('room-subtitle').textContent = role === 'host'
-      ? 'Copie o convite e chame o pessoal para assistir.'
-      : 'Você entrou na sala. Aguarde o anfitrião compartilhar a tela.';
-    $('host-controls').classList.toggle('hidden', role !== 'host');
-    $('viewer-controls').classList.toggle('hidden', role === 'host');
-    $('placeholder-title').textContent = role === 'host' ? 'Sua sala está pronta' : 'Aguardando a transmissão';
-    $('placeholder-copy').textContent = role === 'host'
-      ? 'Clique em “Compartilhar tela” quando estiver pronto.'
-      : 'Quando o anfitrião compartilhar a tela, ela aparecerá aqui.';
+    $('room-subtitle').textContent = 'Cada participante pode compartilhar sua tela ao mesmo tempo.';
+    $('placeholder-title').textContent = 'A sala está pronta';
+    $('placeholder-copy').textContent = 'Clique em “Compartilhar tela” para transmitir. Mais pessoas também podem compartilhar.';
     $('streamer-name').textContent = nickname.toLocaleUpperCase('pt-BR');
-    video.srcObject = null;
-    video.muted = role === 'host';
     placeholder.classList.remove('hidden');
-    $('video-label').classList.add('hidden');
     status('Conectado', 'connected');
+    $('share-note').textContent = 'Você e seus convidados podem transmitir ao mesmo tempo.';
     renderMembers(role === 'host' ? [{ id: 'host', name: nickname, role: 'host' }] : []);
   }
 
+  function currentMembers() {
+    if (role === 'host') {
+      return [{ id: 'host', name: nickname, role: 'host' }, ...[...names.entries()].map(([id, name]) => ({ id, name, role: 'viewer' }))];
+    }
+    return roomMembers;
+  }
+
+  function shareWith(id) {
+    const remoteId = realPeerId(id);
+    if (!screenStream || !peer || !peer.open || remoteId === peer.id || outgoingCalls.has(remoteId)) return;
+    const call = peer.call(remoteId, screenStream, { metadata: { room: roomCode, name: nickname } });
+    if (!call) return;
+    outgoingCalls.set(remoteId, call);
+    call.on('close', () => outgoingCalls.delete(remoteId));
+    call.on('error', () => outgoingCalls.delete(remoteId));
+  }
+
+  function shareWithEveryone() {
+    currentMembers().forEach((member) => shareWith(member.id));
+  }
+
+  function removeTile(id) {
+    $(`share-${CSS.escape(id)}`)?.remove();
+    activeSharers.delete(id);
+    if (!videoGrid.children.length) placeholder.classList.remove('hidden');
+    renderMembers(roomMembers);
+  }
+
+  function addTile(id, name, stream, isLocal = false) {
+    const existing = $(`share-${CSS.escape(id)}`);
+    if (existing) {
+      const existingVideo = existing.querySelector('video');
+      if (existingVideo.srcObject !== stream) existingVideo.srcObject = stream;
+      return;
+    }
+    const tile = document.createElement('article');
+    tile.className = 'share-tile';
+    tile.id = `share-${id}`;
+    const media = document.createElement('video');
+    media.autoplay = true;
+    media.playsInline = true;
+    media.muted = true;
+    media.srcObject = stream;
+    media.play().catch(() => {});
+    const badge = document.createElement('span');
+    badge.className = 'share-tile-label';
+    badge.innerHTML = '<i></i>';
+    badge.append(document.createTextNode(`${isLocal ? 'VOCÊ · ' : ''}${name.toLocaleUpperCase('pt-BR')}`));
+    tile.append(media, badge);
+    videoGrid.append(tile);
+    activeSharers.set(id, name);
+    placeholder.classList.add('hidden');
+    renderMembers(roomMembers);
+  }
+
+  function closeMediaForPeer(id) {
+    const out = outgoingCalls.get(id);
+    if (out) out.close();
+    outgoingCalls.delete(id);
+    const incoming = incomingCalls.get(id);
+    if (incoming) incoming.close();
+    incomingCalls.delete(id);
+    removeTile(id);
+  }
+
+  function handleIncomingCall(call) {
+    const id = call.peer;
+    const member = roomMembers.find((item) => realPeerId(item.id) === id);
+    const name = call.metadata?.name || member?.name || names.get(id) || 'Visitante';
+    const prior = incomingCalls.get(id);
+    if (prior) prior.close();
+    incomingCalls.set(id, call);
+    call.on('stream', (stream) => addTile(id, name, stream));
+    call.on('close', () => {
+      incomingCalls.delete(id);
+      removeTile(id);
+    });
+    call.on('error', () => {
+      incomingCalls.delete(id);
+      removeTile(id);
+    });
+    call.answer();
+  }
+
   function broadcastMembers() {
-    const list = [{ id: 'host', name: nickname, role: 'host' }];
-    for (const [id, name] of names.entries()) list.push({ id, name, role: 'viewer' });
+    const list = currentMembers();
     renderMembers(list);
-    peers.forEach((conn) => {
+    dataPeers.forEach((conn) => {
       if (conn.open) conn.send({ type: 'members', members: list });
     });
-  }
-
-  function closeMediaCall(id) {
-    const call = mediaCalls.get(id);
-    if (call) call.close();
-    mediaCalls.delete(id);
-  }
-
-  function callViewer(id) {
-    if (role !== 'host' || !screenStream || !peer || !names.has(id)) return;
-    closeMediaCall(id);
-    const call = peer.call(id, screenStream, { metadata: { room: roomCode } });
-    if (!call) return;
-    mediaCalls.set(id, call);
-    call.on('close', () => mediaCalls.delete(id));
-    call.on('error', () => mediaCalls.delete(id));
-  }
-
-  function sendToViewers(data) {
-    peers.forEach((conn) => {
-      if (conn.open) conn.send(data);
-    });
+    if (screenStream) shareWithEveryone();
   }
 
   function handleViewerConnection(conn) {
     conn.on('open', () => {
-      if (peers.size >= 8) {
+      if (names.size >= 8) {
         conn.send({ type: 'full' });
         setTimeout(() => conn.close(), 250);
         return;
       }
-      peers.set(conn.peer, conn);
+      dataPeers.set(conn.peer, conn);
       conn.on('data', (message) => {
         if (message?.type === 'hello') {
           const safe = String(message.name || 'Visitante').replace(/[<>\n\r]/g, '').slice(0, 24) || 'Visitante';
           names.set(conn.peer, safe);
-          conn.send({ type: 'stream-state', active: Boolean(screenStream) });
           broadcastMembers();
-          if (screenStream) callViewer(conn.peer);
         } else if (message?.type === 'leave') {
           conn.close();
         }
       });
       conn.on('close', () => {
-        peers.delete(conn.peer);
+        dataPeers.delete(conn.peer);
         names.delete(conn.peer);
-        closeMediaCall(conn.peer);
+        closeMediaForPeer(conn.peer);
         broadcastMembers();
       });
       conn.on('error', () => {
-        peers.delete(conn.peer);
+        dataPeers.delete(conn.peer);
         names.delete(conn.peer);
-        closeMediaCall(conn.peer);
+        closeMediaForPeer(conn.peer);
         broadcastMembers();
       });
     });
@@ -185,35 +244,36 @@
       screenStream.getTracks().forEach((track) => track.stop());
       screenStream = null;
     }
-    for (const call of mediaCalls.values()) call.close();
-    mediaCalls.clear();
-    for (const conn of peers.values()) conn.close();
-    peers.clear();
+    [...outgoingCalls.values(), ...incomingCalls.values()].forEach((call) => call.close());
+    outgoingCalls.clear();
+    incomingCalls.clear();
+    dataPeers.forEach((conn) => conn.close());
+    dataPeers.clear();
     names.clear();
     hostConnection?.close();
     hostConnection = null;
     if (peer && !peer.destroyed) peer.destroy();
     peer = null;
-    video.srcObject = null;
+    roomMembers = [];
+    activeSharers.clear();
+    videoGrid.replaceChildren();
   }
 
   function goHome(message = '') {
     closeEverything({ tellHost: role === 'viewer' });
     roomCode = '';
     role = '';
-    $('share-screen').classList.remove('hidden');
     $('stop-screen').classList.add('hidden');
-    $('host-status-text').textContent = 'Sua sala está pronta.';
+    $('share-screen').classList.remove('hidden');
+    $('host-status-text').textContent = 'Todos podem transmitir ao mesmo tempo.';
     roomView.classList.add('hidden');
     homeView.classList.remove('hidden');
     document.querySelector('.how-section').classList.remove('hidden');
+    $('city-showcase').classList.remove('hidden');
+    placeholder.classList.remove('hidden');
     renderMembers([]);
     homeError('');
     if (message) toast(message);
-  }
-
-  function finishViewer(message) {
-    if (role === 'viewer') goHome(message);
   }
 
   function createRoomPeer(attempt = 0) {
@@ -225,7 +285,7 @@
       enterRoom(code, 'host');
     });
     candidate.on('connection', handleViewerConnection);
-    candidate.on('call', (call) => call.close());
+    candidate.on('call', handleIncomingCall);
     candidate.on('error', (error) => {
       if (peer !== candidate) return;
       if (error.type === 'unavailable-id' && attempt < 4) {
@@ -267,16 +327,15 @@
         conn.send({ type: 'hello', name: nickname });
       });
       conn.on('data', (message) => {
-        if (message?.type === 'members') renderMembers(message.members);
-        if (message?.type === 'stream-state' && !message.active) {
-          placeholder.classList.remove('hidden');
-          $('video-label').classList.add('hidden');
-          $('placeholder-title').textContent = 'Aguardando a transmissão';
-          $('placeholder-copy').textContent = 'O anfitrião ainda não começou a compartilhar a tela.';
-        }
-        if (message?.type === 'stream-state' && message.active) {
-          $('placeholder-title').textContent = 'Aguardando o vídeo';
-          $('placeholder-copy').textContent = 'A transmissão começou. Conectando ao anfitrião…';
+        if (message?.type === 'members') {
+          const oldIds = new Set(roomMembers.map((member) => realPeerId(member.id)));
+          renderMembers(message.members);
+          if (screenStream) {
+            currentMembers().forEach((member) => {
+              const id = realPeerId(member.id);
+              if (!oldIds.has(id)) shareWith(id);
+            });
+          }
         }
         if (message?.type === 'full') {
           conn.close();
@@ -284,7 +343,7 @@
         }
         if (message?.type === 'room-closed') goHome('O anfitrião encerrou a sala.');
       });
-      conn.on('close', () => finishViewer('A conexão com a sala foi encerrada.'));
+      conn.on('close', () => { if (role === 'viewer') goHome('A conexão com a sala foi encerrada.'); });
       conn.on('error', (error) => {
         if (role !== 'viewer') {
           $('join-form').querySelector('button[type="submit"]').disabled = false;
@@ -292,23 +351,7 @@
         }
       });
     });
-    guestPeer.on('call', (call) => {
-      call.answer();
-      call.on('stream', (stream) => {
-        video.srcObject = stream;
-        video.muted = false;
-        video.play().catch(() => {});
-        placeholder.classList.add('hidden');
-        $('video-label').classList.remove('hidden');
-      });
-      call.on('close', () => {
-        if (role === 'viewer') {
-          video.srcObject = null;
-          placeholder.classList.remove('hidden');
-          $('video-label').classList.add('hidden');
-        }
-      });
-    });
+    guestPeer.on('call', handleIncomingCall);
     guestPeer.on('error', (error) => {
       if (peer !== guestPeer) return;
       if (error.type === 'peer-unavailable') {
@@ -325,34 +368,21 @@
     setTimeout(() => { if (role !== 'viewer') $('join-form').querySelector('button[type="submit"]').disabled = false; }, 10000);
   }
 
-  function shareWith(id) {
-    if (!screenStream || !peer) return;
-    closeMediaCall(id);
-    const call = peer.call(id, screenStream, { metadata: { room: roomCode } });
-    if (!call) return;
-    mediaCalls.set(id, call);
-    call.on('close', () => mediaCalls.delete(id));
-    call.on('error', () => mediaCalls.delete(id));
-  }
-
   async function startSharing() {
-    if (role !== 'host') return;
+    if (!roomCode || !peer) return;
     if (!navigator.mediaDevices?.getDisplayMedia) return toast('Seu navegador não permite compartilhar a tela. Use uma versão atualizada do Chrome ou Edge.');
     try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: true });
+      screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 20, max: 30 } }, audio: true });
       const track = screenStream.getVideoTracks()[0];
       if (track) track.addEventListener('ended', () => stopSharing(true), { once: true });
-      video.srcObject = screenStream;
-      video.muted = true;
-      video.play().catch(() => {});
-      placeholder.classList.add('hidden');
-      $('video-label').classList.remove('hidden');
+      addTile(peer.id, nickname, screenStream, true);
       $('share-screen').classList.add('hidden');
       $('stop-screen').classList.remove('hidden');
-      $('host-status-text').textContent = 'Sua tela está sendo transmitida.';
-      sendToViewers({ type: 'stream-state', active: true });
-      for (const id of names.keys()) shareWith(id);
+      $('host-status-text').textContent = 'Você está transmitindo. Outras pessoas também podem compartilhar.';
+      shareWithEveryone();
+      toast('Sua tela está sendo compartilhada com a sala.');
     } catch (error) {
+      screenStream = null;
       if (error.name !== 'NotAllowedError') toast('Não foi possível iniciar a transmissão. Tente novamente.');
     }
   }
@@ -364,29 +394,25 @@
     oldStream.getTracks().forEach((track) => {
       if (!fromBrowser || track.readyState !== 'ended') track.stop();
     });
-    for (const id of mediaCalls.keys()) closeMediaCall(id);
-    sendToViewers({ type: 'stream-state', active: false });
-    video.srcObject = null;
-    placeholder.classList.remove('hidden');
-    $('video-label').classList.add('hidden');
+    for (const [id, call] of outgoingCalls.entries()) {
+      call.close();
+      outgoingCalls.delete(id);
+    }
+    removeTile(peer?.id || '');
     $('share-screen').classList.remove('hidden');
     $('stop-screen').classList.add('hidden');
-    $('host-status-text').textContent = 'Sua transmissão foi encerrada.';
-  }
-
-  function inviteUrl() {
-    const url = new URL(location.href);
-    url.searchParams.set('room', `RIV-${roomCode}`);
-    return url.toString();
+    $('host-status-text').textContent = 'Sua transmissão foi encerrada. Você pode iniciar outra quando quiser.';
   }
 
   async function copyInvite() {
+    const url = new URL(location.href);
+    url.searchParams.set('room', `RIV-${roomCode}`);
     try {
-      await navigator.clipboard.writeText(inviteUrl());
+      await navigator.clipboard.writeText(url.toString());
       toast('Convite copiado! Envie para quem vai assistir.');
     } catch (_error) {
       const input = document.createElement('textarea');
-      input.value = inviteUrl();
+      input.value = url.toString();
       document.body.append(input);
       input.select();
       document.execCommand('copy');
@@ -409,12 +435,12 @@
     else $('video-stage').requestFullscreen?.();
   });
   $('end-room').addEventListener('click', () => {
-    if (role === 'host') sendToViewers({ type: 'room-closed' });
+    if (role === 'host') dataPeers.forEach((conn) => { if (conn.open) conn.send({ type: 'room-closed' }); });
     goHome('Você saiu da sala.');
   });
   $('leave-room').addEventListener('click', (event) => {
     event.preventDefault();
-    if (role === 'host') sendToViewers({ type: 'room-closed' });
+    if (role === 'host') dataPeers.forEach((conn) => { if (conn.open) conn.send({ type: 'room-closed' }); });
     goHome('Você saiu da sala.');
   });
 

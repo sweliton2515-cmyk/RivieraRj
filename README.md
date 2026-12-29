@@ -1,20 +1,26 @@
 # Riviera RJ — Sala de transmissão (GitHub Pages)
 
-Esta versão é estática: não precisa instalar Node.js nem rodar comandos no computador. O GitHub Pages hospeda o site, e o PeerJS Cloud gratuito faz a sinalização necessária para os navegadores encontrarem a sala. A transmissão de vídeo e áudio é feita diretamente entre os navegadores com WebRTC.
+Site estático da Riviera RJ. Não precisa instalar Node.js nem executar comandos no computador. O GitHub Pages hospeda os arquivos e o PeerJS Cloud ajuda os navegadores a se encontrarem; vídeo e áudio seguem entre os participantes por WebRTC.
 
 ## Publicar pelo navegador
 
-1. No GitHub, crie um repositório novo, por exemplo `riviera-transmissao`.
-2. Abra o repositório, use **Add file → Upload files** e envie os arquivos desta pasta: `index.html`, `styles.css`, `app.js` e este `README.md`.
-3. Abra **Settings → Pages**.
-4. Em **Build and deployment**, escolha **Deploy from a branch**. Selecione `main` e `/ (root)`, depois salve.
-5. Aguarde o GitHub publicar e abra o endereço mostrado em **Settings → Pages**.
+1. No GitHub, abra o repositório e escolha **Add file → Upload files**.
+2. Envie `index.html`, `styles.css`, `app.js`, `README.md` e a pasta `assets`.
+3. Confirme em **Commit changes**.
+4. Em **Settings → Pages**, deixe `main` e `/ (root)` como origem.
+5. Aguarde a implantação e abra o endereço público do Pages.
 
-Não precisa instalar nenhum programa. Para uma sala: crie a sala, clique em **Compartilhar tela** e envie o convite gerado aos participantes. Cada participante precisa abrir o link e autorizar o compartilhamento/visualização no próprio navegador.
+## Usar uma sala
+
+1. Digite seu nome e crie uma sala.
+2. Copie e envie o código ou link para a comunidade.
+3. Cada pessoa pode clicar em **Compartilhar tela**. O navegador pedirá autorização e cada tela aparecerá em um quadro separado.
+4. Para parar, a pessoa que está transmitindo clica em **Parar minha transmissão** ou encerra o compartilhamento na barra do navegador.
 
 ## Limites desta versão
 
-- Uma pessoa transmite por sala; até oito pessoas podem assistir.
-- Salas não têm login ou senha. Compartilhe o convite apenas com as pessoas que devem assistir.
-- O PeerJS Cloud é um serviço externo compartilhado que faz a sinalização; o vídeo vai por WebRTC entre os navegadores. Algumas redes restritivas podem impedir uma conexão direta. Nesses casos, um TURN externo seria necessário.
-- Não há gravação nem armazenamento de vídeo.
+- Até oito convidados além do anfitrião.
+- Várias pessoas podem compartilhar ao mesmo tempo. Como o vídeo vai diretamente de cada transmissor a todos os outros participantes, transmissões simultâneas exigem mais internet e processamento; o desempenho depende dos computadores e conexões de cada pessoa.
+- A sala não tem login, senha nem moderação. Compartilhe o convite apenas com as pessoas que devem entrar.
+- O PeerJS Cloud é um serviço externo de sinalização. Algumas redes restritivas podem impedir conexões WebRTC diretas; uma rede TURN seria necessária para melhorar a compatibilidade nesses casos.
+- O site não grava nem armazena as transmissões.
