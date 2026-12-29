@@ -16,6 +16,23 @@
   let roomMembers = [];
   let toastTimer = null;
 
+  async function getPeerOptions() {
+    const credentialsUrl = window.RIVIERA_TURN_CREDENTIALS_URL;
+    if (!credentialsUrl) return {};
+    try {
+      const response = await fetch(credentialsUrl, { cache: 'no-store' });
+      if (!response.ok) throw new Error('TURN credentials unavailable');
+      const payload = await response.json();
+      if (!Array.isArray(payload.iceServers) || !payload.iceServers.length) {
+        throw new Error('Invalid TURN response');
+      }
+      return { config: { iceServers: payload.iceServers, iceTransportPolicy: 'all' } };
+    } catch (_error) {
+      toast('O relay de vídeo não respondeu. Tentando conexão direta; algumas redes podem bloquear a transmissão.');
+      return {};
+    }
+  }
+
   const homeView = $('home-view');
   const roomView = $('room-view');
   const videoGrid = $('video-grid');
@@ -286,9 +303,9 @@
     if (message) toast(message);
   }
 
-  function createRoomPeer(attempt = 0) {
+  function createRoomPeer(peerOptions, attempt = 0) {
     const code = makeCode();
-    const candidate = new Peer(hostId(code));
+    const candidate = new Peer(hostId(code), peerOptions);
     peer = candidate;
     candidate.on('open', () => {
       if (peer !== candidate) return;
@@ -300,7 +317,7 @@
       if (peer !== candidate) return;
       if (error.type === 'unavailable-id' && attempt < 4) {
         candidate.destroy();
-        createRoomPeer(attempt + 1);
+        createRoomPeer(peerOptions, attempt + 1);
       } else {
         candidate.destroy();
         peer = null;
@@ -310,23 +327,26 @@
     });
   }
 
-  function createRoom() {
+  async function createRoom() {
     homeError('');
     nickname = getName();
     if (typeof Peer === 'undefined') return homeError('A biblioteca de conexão não carregou. Atualize a página e tente novamente.');
     $('create-room').disabled = true;
-    createRoomPeer();
+    const peerOptions = await getPeerOptions();
+    createRoomPeer(peerOptions);
     setTimeout(() => { if (homeView && !homeView.classList.contains('hidden')) $('create-room').disabled = false; }, 10000);
   }
 
-  function joinRoom() {
+  async function joinRoom() {
     homeError('');
     nickname = getName();
     const code = $('room-code').value.toUpperCase().replace(/^RIV-/, '').replace(/[^A-Z0-9]/g, '').slice(0, 6);
     if (code.length !== 6) return homeError('Digite os seis caracteres do código da sala.');
     if (typeof Peer === 'undefined') return homeError('A biblioteca de conexão não carregou. Atualize a página e tente novamente.');
     $('join-form').querySelector('button[type="submit"]').disabled = true;
-    const guestPeer = new Peer();
+    const peerOptions = await getPeerOptions();
+    if (role === 'viewer') return;
+    const guestPeer = new Peer(undefined, peerOptions);
     peer = guestPeer;
     guestPeer.on('open', () => {
       if (peer !== guestPeer) return;
